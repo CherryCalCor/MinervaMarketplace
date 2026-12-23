@@ -3088,11 +3088,19 @@ function M.restore()
 	M.layout(0.5)
 end
 
-M.connect(M.island.MouseEnter, function() if M.UserInputService.MouseEnabled then M.expand(true) end end)
-M.connect(M.island.MouseLeave, function() M.expand(false) end)
+function M.hover()
+	return M.UserInputService.MouseEnabled and M.UserInputService:GetLastInputType() ~= Enum.UserInputType.Touch
+end
+
+M.connect(M.island.MouseEnter, function() if M.hover() then M.expand(true) end end)
+M.connect(M.island.MouseLeave, function() if M.hover() then M.expand(false) end end)
 M.connect(M.island.Activated, function(input)
 	if input and input.UserInputType == Enum.UserInputType.Touch and not M.expanded then
 		M.expand(true)
+		local current = M.version
+		task.delay(4, function()
+			if current == M.version and M.minimized and M.expanded then M.expand(false) end
+		end)
 	else
 		M.restore()
 	end
