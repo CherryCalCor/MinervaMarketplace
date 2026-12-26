@@ -200,7 +200,14 @@ function M.paintTabs(time)
 	end
 end
 
-for i, name in ipairs({"Clothing", "Body", "Accessories", "Makeup", "Emotes"}) do
+function M.icons.Favorites(parent)
+	local star = M.create("TextLabel", {Position = UDim2.fromOffset(0, -1), Size = UDim2.fromOffset(20, 20), BackgroundTransparency = 1, Text = "★", Font = Enum.Font.BuilderSansBold, TextSize = 22, Parent = parent})
+	return {{star, "TextColor3"}}
+end
+
+M.market = {Clothing = true, Body = true, Accessories = true, Makeup = true, Emotes = true, Favorites = true}
+
+for i, name in ipairs({"Clothing", "Body", "Accessories", "Makeup", "Emotes", "Favorites"}) do
 	local y = (i - 1) * 46 + 20
 	local tab = M.create("TextButton", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, y), Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ClipsDescendants = true, ZIndex = 2, Parent = M.side})
 	local icon = M.create("Frame", {Position = UDim2.fromOffset(12, 10), Size = UDim2.fromOffset(20, 20), BackgroundTransparency = 1, Parent = tab})
@@ -230,6 +237,7 @@ M.connect(M.arrow.Activated, function()
 	if M.filters then M.tween(M.filters.caption, 0.2, {TextTransparency = M.collapsed and 1 or 0}) end
 	local width = M.collapsed and 44 or 160
 	if M.outfits.entry then M.outfits.entry.Text = M.collapsed and "❖" or "❖  Outfits" end
+	if M.copy then M.copy.entry.Text = M.collapsed and "❐" or "❐  Copy avatar" end
 	if M.studio.entry then M.studio.entry.Text = M.collapsed and "✦" or "✦  Avatar Studio" end
 	M.tween(M.side, 0.35, {Size = UDim2.new(0, width, 1, -18)})
 	M.tween(M.divider, 0.35, {Position = UDim2.fromOffset(width + 24, 6)})
@@ -606,6 +614,13 @@ function M.emotes.fill(card, item, delay)
 	card.frame.MouseEnter:Connect(function() M.tween(size, 0.2, {Scale = 1.05}) M.tween(card.line, 0.2, {Transparency = 0}) end)
 	card.frame.MouseLeave:Connect(function() M.tween(size, 0.2, {Scale = 1}) M.tween(card.line, 0.2, {Transparency = 1}) end)
 	card.frame.Activated:Connect(function() M.emotes.preview(item) end)
+	local star = M.create("TextButton", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -18, 0, 18), Size = UDim2.fromOffset(26, 26), BackgroundColor3 = M.theme.bg, Text = M.studio.listed("Favorite", item.Id) and "★" or "☆", TextColor3 = M.theme.text, Font = Enum.Font.BuilderSansBold, TextSize = 18, AutoButtonColor = false, ZIndex = 3, Parent = card.frame}, {M.corner(8)})
+	M.bounce(star)
+	star.Activated:Connect(function()
+		star.Text = M.studio.favorite(item) and "★" or "☆"
+		if M.emotes.kind == "Favorites" then M.emotes.page(true) end
+	end)
+	M.settings.track(card.frame)
 end
 
 function M.emotes.page(reset)
@@ -627,6 +642,15 @@ function M.emotes.page(reset)
 		local pages = M.emotes.pages
 		local ok, items = pcall(function()
 			if reset then
+				if kind == "Favorites" then
+					local found, text = {}, string.lower(M.search.Text)
+					for _, saved in ipairs(M.studio.library.Favorite) do
+						if string.find(string.lower((saved.Name or "") .. " " .. saved.Id), text, 1, true) then table.insert(found, table.clone(saved)) end
+					end
+					return found
+				end
+				local direct = not (kind == "Makeup" and not M.makeup.spec(M.filters.applied.category)[2]) and M.id.lookup(M.search.Text)
+				if direct then return direct end
 				local params = CatalogSearchParams.new()
 				local applied = M.filters.applied
 				local spec
@@ -672,7 +696,9 @@ function M.emotes.page(reset)
 		end)
 		if token ~= M.emotes.token then return end
 		items = ok and items or {}
-		for _, item in ipairs(items) do item.kind, item.sub = kind, sub end
+		for _, item in ipairs(items) do
+			if not item.kind then item.kind, item.sub = kind, sub end
+		end
 		M.emotes.pages = ok and pages or M.emotes.pages
 		for i = 1, math.max(#items, 12) do
 			local card = M.emotes.cards[first + i] or M.emotes.card(first + i)
@@ -687,24 +713,24 @@ function M.emotes.page(reset)
 			if not M.emotes.cards[i].cell.Parent then table.remove(M.emotes.cards, i) end
 		end
 		M.emotes.failed = not ok
-		M.placeholder.Text = not ok and "Catalog is unavailable, press Enter to retry" or (kind == "Makeup" and M.filters.applied.category == "Looks") and "Paste a Look link or ID into Search and press Enter" or "Nothing found"
+		M.placeholder.Text = not ok and "Catalog is unavailable, press Enter to retry" or (kind == "Makeup" and M.filters.applied.category == "Looks") and "Paste a Look link or ID into Search and press Enter" or kind == "Favorites" and "Press ☆ on an item to add it here" or "Nothing found"
 		M.placeholder.Visible = #M.emotes.cards == 0
 		M.emotes.busy = false
 	end)
 end
 
 function M.emotes.show(name)
-	local visible = name == "Emotes" or name == "Accessories" or name == "Clothing" or name == "Body" or name == "Makeup"
+	local visible = M.market[name] == true
 	if visible and M.emotes.kind ~= name then
 		M.emotes.kind = name
-		M.filters.fix(name)
+		if name ~= "Favorites" then M.filters.fix(name) end
 		M.emotes.query = nil
 		M.emotes.clearPreview()
 		M.emotes.panel.Visible = false
 		M.emotes.grid.Size = UDim2.new(1, 0, 1, -78)
 	end
 	M.emotes.grid.Visible = visible
-	M.filters.open.Visible = visible
+	M.filters.open.Visible = visible and name ~= "Favorites"
 	if visible then M.title.Text = (name == "Emotes" and M.filters.applied.packs) and "Animation Packs" or name end
 	M.emotes.panel.Visible = visible and M.emotes.world ~= nil
 	M.placeholder.Visible = not visible or (not M.emotes.busy and #M.emotes.cards == 0)
@@ -719,7 +745,7 @@ end
 
 M.connect(M.search.FocusLost, function(enter)
 	local tabName = M.tabs[M.active].text.Text
-	if (tabName == "Emotes" or tabName == "Accessories" or tabName == "Clothing" or tabName == "Body" or tabName == "Makeup") and (M.emotes.query ~= M.search.Text or (enter and M.emotes.failed)) then
+	if M.market[tabName] and (M.emotes.query ~= M.search.Text or (enter and M.emotes.failed)) then
 		M.emotes.query = M.search.Text
 		M.placeholder.Visible = false
 		M.emotes.page(true)
@@ -780,11 +806,29 @@ end
 
 M.connect(M.profile.chip.Activated, function() M.profile.set(not M.profile.open) end)
 
+function M.profile.launch()
+	local send = request or http_request or (syn and syn.request) or (http and http.request)
+	if not send then return false end
+	local http = game:GetService("HttpService")
+	local body = http:JSONEncode({cmd = "INVITE_BROWSER", nonce = http:GenerateGUID(false), args = {code = string.match(M.profile.invite, "[^/]+$")}})
+	for port = 6463, 6472 do
+		local ok, response = pcall(send, {Url = "http://127.0.0.1:" .. port .. "/rpc?v=1", Method = "POST", Headers = {["Content-Type"] = "application/json", Origin = "https://discord.com"}, Body = body})
+		if ok and response and response.StatusCode == 200 then return true end
+	end
+	return false
+end
+
 M.connect(M.profile.discord.Activated, function()
+	if M.profile.joining then return end
+	M.profile.joining = true
+	M.profile.discord.Text = "Opening Discord..."
 	local copy = setclipboard or toclipboard
-	local ok = copy and pcall(copy, M.profile.invite)
-	M.profile.discord.Text = ok and "Link copied!" or "discord.gg/BftNnxefUE"
-	task.delay(2, function() M.profile.discord.Text = "Join Discord" end)
+	local copied = copy ~= nil and pcall(copy, M.profile.invite)
+	M.profile.discord.Text = M.profile.launch() and "Check your Discord" or copied and "Link copied!" or "discord.gg/" .. string.match(M.profile.invite, "[^/]+$")
+	task.delay(2, function()
+		M.profile.discord.Text = "Join Discord"
+		M.profile.joining = false
+	end)
 end)
 
 M.connect(M.UserInputService.InputBegan, function(input)
@@ -1678,6 +1722,11 @@ function M.body.description(character, item)
 		else
 			return nil
 		end
+	elseif not isBundle then
+		local info = M.id.info(item.Id)
+		local field = info and M.id.parts[info.AssetTypeId]
+		if not field then return nil end
+		description[field] = item.Id
 	else
 		if not outfit then return nil end
 		for _, field in ipairs(M.body.fields) do
@@ -1952,7 +2001,7 @@ function M.body.apply(item, only)
 	if humanoid.RigType ~= Enum.HumanoidRigType.R15 then return false, "Needs an R15 character" end
 	local record = M.body.worn[id]
 	local fresh = {}
-	for _, slot in ipairs(item.sub == "Heads" and {"Head"} or only or M.body.order) do
+	for _, slot in ipairs(item.sub == "Heads" and {"Head"} or item.field and {item.field} or only or M.body.order) do
 		if not (record and record.slots[slot]) then table.insert(fresh, slot) end
 	end
 	if #fresh == 0 then return true end
@@ -2165,6 +2214,11 @@ function M.studio.box(class, props, color, radius, parent)
 end
 
 function M.studio.button(text, props, color, textColor, parent, callback)
+	if not props.AnchorPoint and props.Position and props.Size then
+		local p, z = props.Position, props.Size
+		props.AnchorPoint = Vector2.new(0.5, 0.5)
+		props.Position = UDim2.new(p.X.Scale + z.X.Scale / 2, p.X.Offset + z.X.Offset / 2, p.Y.Scale + z.Y.Scale / 2, p.Y.Offset + z.Y.Offset / 2)
+	end
 	props.Text, props.Font, props.TextSize, props.AutoButtonColor = text, Enum.Font.BuilderSansBold, 15, false
 	local b = M.studio.box("TextButton", props, color, 9, parent)
 	M.paint(b, "TextColor3", textColor)
@@ -2443,6 +2497,11 @@ function M.studio.load(reset)
 	M.studio.empty.Visible = reset
 	task.spawn(function()
 		local ok, items = pcall(function()
+			local direct = reset and tab ~= "Favorite" and tab ~= "Recent" and entry[1] ~= "Looks" and M.id.lookup(text)
+			if direct then
+				pages = nil
+				return direct
+			end
 			if not reset then
 				pages:AdvanceToNextPageAsync()
 			elseif tab == "Favorite" or tab == "Recent" then
@@ -2478,7 +2537,7 @@ function M.studio.load(reset)
 		if token ~= M.studio.search or not M.gui.Parent then return end
 		M.studio.loading, M.studio.pages = false, pages
 		for _, item in ipairs(ok and items or {}) do
-			if tab ~= "Favorite" and tab ~= "Recent" then item.kind, item.sub = tab, tab == "Body" and entry[1] or nil end
+			if not item.kind then item.kind, item.sub = tab, tab == "Body" and entry[1] or nil end
 			local card = M.create("TextButton", {Text = "", AutoButtonColor = false, BackgroundColor3 = M.theme.card, Parent = M.studio.grid}, {M.corner(10)})
 			M.studio.cards[item.Id] = M.create("UIStroke", {Color = M.theme.text, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Transparency = M.studio.find(item.Id) and 0 or 1, Parent = card})
 			M.create("ImageLabel", {Position = UDim2.fromOffset(9, 5), Size = UDim2.fromOffset(92, 92), BackgroundTransparency = 1, Image = M.studio.thumb(item), Parent = card})
@@ -2605,7 +2664,7 @@ M.connect(M.UserInputService.InputEnded, function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then M.studio.drag = nil end
 end)
 
-M.studio.entry = M.studio.button("✦", {Position = UDim2.fromOffset(0, 232), Size = UDim2.new(1, 0, 0, 36), ClipsDescendants = true}, "accent", "bg", M.side, function() M.studio.open(true) end)
+M.studio.entry = M.studio.button("✦", {Position = UDim2.fromOffset(0, 278), Size = UDim2.new(1, 0, 0, 34), ClipsDescendants = true}, "accent", "bg", M.side, function() M.studio.open(true) end)
 M.studio.entry.Text = "✦  Avatar Studio"
 
 M.outfits = {list = {}, file = "Minerva_outfits.json", tags = {Clothing = "C", Accessories = "A", Makeup = "M", Emotes = "E", Hair = "R", Heads = "H", ["Full bodies"] = "F"}}
@@ -2905,7 +2964,7 @@ M.studio.button("Save", {Position = UDim2.fromOffset(586, 10), Size = UDim2.from
 	end
 end)
 
-M.outfits.entry = M.studio.button("❖  Outfits", {Position = UDim2.fromOffset(0, 274), Size = UDim2.new(1, 0, 0, 36), ClipsDescendants = true}, "card", "text", M.side, function() M.outfits.open(true) end)
+M.outfits.entry = M.studio.button("❖  Outfits", {Position = UDim2.fromOffset(0, 316), Size = UDim2.new(1, 0, 0, 34), ClipsDescendants = true}, "card", "text", M.side, function() M.outfits.open(true) end)
 
 M.studio.applied = M.filters.default()
 M.studio.library = {Favorite = {}, Recent = {}}
@@ -3256,7 +3315,8 @@ end
 
 function M.settings.track(object)
 	if M.settings.panels[object] or not object.Parent or not object:IsA("GuiObject") or object:GetAttribute("MinervaSolid") then return end
-	if object.BackgroundTransparency ~= 0 or object.BackgroundColor3 ~= M.theme.card then return end
+	local color = object.BackgroundColor3
+	if object.BackgroundTransparency ~= 0 or not (color == M.theme.card or color == M.theme.accent and object:IsA("TextButton")) then return end
 	M.settings.panels[object] = true
 	object:GetPropertyChangedSignal("BackgroundColor3"):Connect(function() M.settings.clearness(object) end)
 	M.settings.clearness(object)
@@ -3493,7 +3553,7 @@ M.settings.actions = {
 	end},
 	{"stop", "Stop emote", function() M.emotes.stop() end},
 	{"studio", "Open / close Avatar Studio", function()
-		if M.minimized or M.outfits.frame.Visible then return end
+		if M.minimized or M.outfits.frame.Visible or M.copy.frame.Visible then return end
 		M.studio.open(not M.studio.frame.Visible)
 	end},
 	{"clear", "Take off everything", function() M.settings.clear() end},
@@ -4227,16 +4287,27 @@ do
 	M.create("UIGridLayout", {CellSize = UDim2.fromOffset(78, 96), CellPadding = UDim2.fromOffset(7, 7), Parent = grid})
 	M.create("UIPadding", {PaddingTop = UDim.new(0, 2), PaddingLeft = UDim.new(0, 2), Parent = grid})
 	local note = M.settings.text("", 294, 220, 300, slots, 13, "muted")
-	local function load()
+	local pages, busy
+	local function load(more)
+		if more and (busy or not pages or pages.IsFinished) then return end
+		busy = true
+		if not more then pages = nil end
 		M.wheel.token += 1
 		M.wheel.loaded = true
 		local token, kind, text = M.wheel.token, M.wheel.kind, search.Text
-		for _, child in ipairs(grid:GetChildren()) do
-			if child:IsA("GuiButton") then child:Destroy() end
+		if not more then
+			for _, child in ipairs(grid:GetChildren()) do
+				if child:IsA("GuiButton") then child:Destroy() end
+			end
+			grid.CanvasPosition = Vector2.zero
+			note.Text = "Loading..."
 		end
-		note.Text = "Loading..."
 		task.spawn(function()
 			local ok, items = pcall(function()
+				if more then
+					pages:AdvanceToNextPageAsync()
+					return pages:GetCurrentPage()
+				end
 				local params = CatalogSearchParams.new()
 				if kind == "Emotes" then
 					params.AssetTypes = M.clothing.enums({"EmoteAnimation"})
@@ -4244,10 +4315,12 @@ do
 					params.BundleTypes = {Enum.BundleType.Animations}
 				end
 				params.SearchKeyword, params.Limit = text, 30
-				return M.AvatarEditorService:SearchCatalog(params):GetCurrentPage()
+				pages = M.AvatarEditorService:SearchCatalog(params)
+				return pages:GetCurrentPage()
 			end)
 			if token ~= M.wheel.token or not M.gui.Parent then return end
-			note.Text = not ok and "Catalog is unavailable, press Enter" or #items == 0 and "Nothing found" or ""
+			busy = false
+			note.Text = not ok and "Catalog is unavailable, press Enter" or not more and #items == 0 and "Nothing found" or ""
 			for _, item in ipairs(ok and items or {}) do
 				local b = make("TextButton", {Text = "", AutoButtonColor = false, BackgroundColor3 = M.theme.bg}, 10, grid)
 				b:SetAttribute("MinervaSolid", true)
@@ -4269,6 +4342,9 @@ do
 			end
 		end)
 	end
+	M.connect(grid:GetPropertyChangedSignal("CanvasPosition"), function()
+		if grid.CanvasPosition.Y + grid.AbsoluteWindowSize.Y >= grid.AbsoluteCanvasSize.Y - 40 then load(true) end
+	end)
 	local segments = {}
 	for n, entry in ipairs({{"Emotes", "Emotes"}, {"Packs", "Animation Packs"}}) do
 		segments[entry[1]] = M.studio.button(entry[2], {Position = UDim2.fromOffset(294 + (n - 1) * 154, 64), Size = UDim2.fromOffset(148, 32)}, "bg", "text", slots, function()
@@ -4785,6 +4861,968 @@ M.connect(M.player.CharacterAdded, function(character)
 	task.wait(3)
 	if character == M.player.Character and M.gui.Parent then M.body.reflow(character) end
 end)
+
+M.id = {cache = {}, parts = {[17] = "Head", [79] = "Head", [27] = "Torso", [28] = "RightArm", [29] = "LeftArm", [30] = "LeftLeg", [31] = "RightLeg"}, types = {[41] = {"Body", "Hair"}, [17] = {"Body", "Heads"}, [79] = {"Body", "Heads"}, [61] = {"Emotes"}}}
+for kind, list in pairs({Clothing = {2, 11, 12, 64, 65, 66, 67, 68, 69, 70, 71, 72}, Accessories = {8, 19, 42, 43, 44, 45, 46, 47}, Makeup = {76, 77, 88, 89, 90}}) do
+	for _, t in ipairs(list) do M.id.types[t] = {kind} end
+end
+for _, t in ipairs({27, 28, 29, 30, 31}) do M.id.types[t] = {"Body", "Full bodies"} end
+
+function M.id.info(id)
+	if not M.id.cache[id] then
+		local ok, info = pcall(M.MarketplaceService.GetProductInfo, M.MarketplaceService, id)
+		if ok then M.id.cache[id] = info end
+	end
+	return M.id.cache[id]
+end
+
+function M.id.lookup(text)
+	local id = tonumber(string.match(text, "^%s*(%d%d%d%d%d+)%s*$") or string.match(text, "roblox%.com/.-(%d%d%d+)"))
+	if not id then return nil end
+	if not string.find(text, "bundles", 1, true) then
+		local info = M.id.info(id)
+		local entry = info and M.id.types[info.AssetTypeId]
+		if entry then
+			local field = entry[2] == "Full bodies" and M.id.parts[info.AssetTypeId] or nil
+			return {{Id = id, Name = info.Name, ItemType = "Asset", kind = entry[1], sub = entry[2], field = field, parts = field and {field}, CreatorName = info.Creator and info.Creator.Name}}
+		end
+	end
+	local ok, details = pcall(M.AssetService.GetBundleDetailsAsync, M.AssetService, id)
+	if not ok then return {} end
+	local t = tostring(details.BundleType)
+	local kind, sub = "Body", "Full bodies"
+	if string.find(t, "Anim") then
+		kind, sub = "Emotes", nil
+	elseif string.find(t, "Shoes") then
+		kind, sub = "Clothing", nil
+	elseif string.find(t, "Head") and not string.find(t, "Avatar") then
+		sub = "Heads"
+	end
+	return {{Id = id, Name = details.Name, ItemType = "Bundle", kind = kind, sub = sub}}
+end
+
+M.copy = {token = 0}
+M.copy.frame = M.studio.box("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(880, 540), Active = true, Visible = false}, "bg", 16, M.gui)
+M.stroke(M.copy.frame, "line")
+M.copy.scale = M.create("UIScale", {Parent = M.copy.frame})
+M.label({Text = "Copy avatar", Font = Enum.Font.BuilderSansBold, TextSize = 20, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(18, 10), Size = UDim2.fromOffset(200, 30), Parent = M.copy.frame}, "text")
+M.copy.status = M.label({Text = "", TextSize = 14, Position = UDim2.fromOffset(200, 10), Size = UDim2.fromOffset(460, 30), Parent = M.copy.frame}, "muted")
+
+local function list(position, size, layout, props)
+	local frame = M.studio.box("ScrollingFrame", {Position = position, Size = size, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 3}, nil, nil, M.copy.frame)
+	M.create(layout, props).Parent = frame
+	M.create("UIPadding", {PaddingTop = UDim.new(0, 2), PaddingLeft = UDim.new(0, 2), Parent = frame})
+	return frame
+end
+
+M.copy.grid = list(UDim2.fromOffset(16, 52), UDim2.fromOffset(848, 472), "UIGridLayout", {CellSize = UDim2.fromOffset(160, 230), CellPadding = UDim2.fromOffset(9, 9)})
+M.copy.menu = M.create("Frame", {Position = UDim2.fromOffset(332, 52), Size = UDim2.fromOffset(532, 472), BackgroundTransparency = 1, Parent = M.copy.frame})
+M.copy.stage = M.studio.box("Frame", {Position = UDim2.fromOffset(16, 52), Size = UDim2.fromOffset(300, 472)}, "card", 14, M.copy.frame)
+
+function M.copy.view(parent, target, position, size)
+	local view = M.create("ViewportFrame", {Position = position, Size = size, BackgroundTransparency = 1, Ambient = Color3.fromRGB(190, 190, 190), Parent = parent})
+	local character = target.Character
+	if not character then return end
+	local old = character.Archivable
+	character.Archivable = true
+	local model = character:Clone()
+	character.Archivable = old
+	if not model then return end
+	for _, object in ipairs(model:GetDescendants()) do
+		if object:IsA("LuaSourceContainer") or object:IsA("Sound") or object:IsA("Tool") or object:IsA("BillboardGui") or object:IsA("ForceField") then object:Destroy() end
+	end
+	local root = model:FindFirstChild("HumanoidRootPart")
+	if not root then model:Destroy() return end
+	root.Anchored = true
+	model:PivotTo(CFrame.new())
+	M.create("WorldModel", {Parent = view}, {model})
+	local camera = M.create("Camera", {FieldOfView = 40, CFrame = CFrame.lookAt(Vector3.new(0, 0.3, -9.5), Vector3.zero), Parent = view})
+	view.CurrentCamera = camera
+end
+
+function M.copy.clear()
+	M.copy.token += 1
+	for _, holder in ipairs({M.copy.grid, M.copy.menu, M.copy.stage}) do
+		for _, child in ipairs(holder:GetChildren()) do
+			if child:IsA("GuiObject") then child:Destroy() end
+		end
+	end
+	M.copy.status.Text = ""
+end
+
+function M.copy.players()
+	M.copy.clear()
+	M.copy.target = nil
+	M.copy.grid.Visible, M.copy.menu.Visible, M.copy.stage.Visible = true, false, false
+	local token = M.copy.token
+	local others = M.Players:GetPlayers()
+	table.remove(others, table.find(others, M.player))
+	if #others == 0 then M.copy.status.Text = "No other players on this server" end
+	task.spawn(function()
+		for _, target in ipairs(others) do
+			if token ~= M.copy.token then return end
+			local card = M.create("TextButton", {Text = "", AutoButtonColor = false, BackgroundColor3 = M.theme.card, Parent = M.copy.grid}, {M.corner(12)})
+			for i, data in ipairs({{target.DisplayName, "text", 15}, {"@" .. target.Name, "muted", 13}}) do
+				M.create("TextLabel", {Position = UDim2.fromOffset(8, 8 + (i - 1) * 18), Size = UDim2.new(1, -16, 0, 18), BackgroundTransparency = 1, Text = data[1], Font = Enum.Font.BuilderSansBold, TextSize = data[3], TextColor3 = M.theme[data[2]], TextTruncate = Enum.TextTruncate.AtEnd, Parent = card})
+			end
+			M.copy.view(card, target, UDim2.fromOffset(0, 44), UDim2.new(1, 0, 1, -48))
+			M.bounce(card)
+			card.Activated:Connect(function() M.copy.select(target) end)
+			task.wait()
+		end
+	end)
+end
+
+M.skin = {busy = false}
+do
+	local S, MARK = M.skin, "MinervaSkin"
+	local CLOTHES = {Shirt = true, Pants = true, ShirtGraphic = true}
+	local SCALES = {"BodyTypeScale", "DepthScale", "HeadScale", "HeightScale", "ProportionScale", "WidthScale"}
+	local FIELDS = {"Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg", table.unpack(SCALES)}
+	local PARTS, RIG = {"LowerTorso"}, {LowerTorso = "RootRigAttachment"}
+	for _, link in ipairs(M.body.tree) do
+		table.insert(PARTS, link[1])
+		RIG[link[1]] = link[3]
+	end
+	local backup, overlay, persist
+	S.scales = SCALES
+
+	local function dup(object)
+		if not object then return nil end
+		local old = object.Archivable
+		object.Archivable = true
+		local ok, copy = pcall(object.Clone, object)
+		object.Archivable = old
+		return ok and copy or nil
+	end
+
+	local function junk(object)
+		return object:IsA("JointInstance") or object:IsA("WeldConstraint") or object:IsA("Constraint") or object:IsA("BodyMover") or object:IsA("Humanoid") or object:IsA("BaseScript")
+	end
+
+	local function clean(object)
+		if not object then return nil end
+		for _, child in ipairs(object:GetDescendants()) do
+			if child:IsA("BasePart") then
+				child.Anchored, child.CanCollide, child.CanTouch, child.CanQuery, child.Massless = false, false, false, false, true
+			elseif junk(child) then
+				child:Destroy()
+			end
+		end
+		return object
+	end
+
+	local function mine()
+		local char = M.player.Character
+		return char, char and char:FindFirstChildOfClass("Humanoid")
+	end
+
+	local function weld(part0, c0, handle, c1)
+		handle.CFrame = part0.CFrame * c0 * c1:Inverse()
+		M.create("Weld", {Name = "AccessoryWeld", Part0 = part0, Part1 = handle, C0 = c0, C1 = c1, Parent = handle})
+	end
+
+	local function seat(accessory, char)
+		local handle = accessory:FindFirstChild("Handle")
+		if not (handle and handle:IsA("BasePart")) then return end
+		local old = handle:FindFirstChild("AccessoryWeld")
+		if old and old:IsA("JointInstance") and old.Part0 and old.Part1 and old.Part0:IsDescendantOf(char) and old.Part1:IsDescendantOf(char) then return end
+		if old then old:Destroy() end
+		local targets = {}
+		for _, object in ipairs(char:GetDescendants()) do
+			if object:IsA("Attachment") and not targets[object.Name] and object.Parent:IsA("BasePart") and not object:IsDescendantOf(accessory) and not object.Parent:FindFirstAncestorOfClass("Accessory") then
+				targets[object.Name] = object
+			end
+		end
+		for _, own in ipairs(handle:GetChildren()) do
+			local target = own:IsA("Attachment") and targets[own.Name]
+			if target then return weld(target.Parent, target.CFrame, handle, own.CFrame) end
+		end
+		if handle:FindFirstChildWhichIsA("WrapLayer") then return end
+		local head = char:FindFirstChild("Head")
+		if head then weld(head, CFrame.new(0, head.Size.Y / 2, 0), handle, accessory.AttachmentPoint) end
+	end
+
+	local function give(char, hum, source)
+		local clone = clean(dup(source))
+		if not clone then return false end
+		clone:SetAttribute(MARK, true)
+		local head, handle = char:FindFirstChild("Head"), clone:FindFirstChild("Handle")
+		if head and handle and handle:IsA("BasePart") then handle.CFrame = head.CFrame end
+		if not pcall(hum.AddAccessory, hum, clone) then
+			clone:Destroy()
+			return false
+		end
+		task.defer(function()
+			if clone.Parent == char then seat(clone, char) end
+		end)
+		return true
+	end
+
+	local function collect(source, test)
+		local list = {}
+		for _, child in ipairs(source:GetChildren()) do
+			if test(child) then
+				local copy = clean(dup(child))
+				if copy then table.insert(list, copy) end
+			end
+		end
+		return list
+	end
+
+	local function isClothing(object) return CLOTHES[object.ClassName] == true end
+	local function isAccessory(object) return object:IsA("Accessory") end
+
+	local function snapshot()
+		local char = M.player.Character
+		if backup or not char then return end
+		local head = char:FindFirstChild("Head")
+		local face = head and head:FindFirstChildOfClass("Decal")
+		backup = {char = char, face = face and face.Texture, items = collect(char, function(c) return isClothing(c) or isAccessory(c) or c:IsA("BodyColors") end)}
+	end
+
+	local function describe(player, hum)
+		if hum then
+			local ok, applied = pcall(hum.GetAppliedDescription, hum)
+			if ok and applied then return applied end
+		end
+		local ok, fetched = pcall(M.Players.GetHumanoidDescriptionFromUserId, M.Players, player.UserId)
+		return ok and fetched or nil
+	end
+
+	function S.read(player)
+		return describe(player, player.Character and player.Character:FindFirstChildOfClass("Humanoid"))
+	end
+
+	local function signature(char)
+		local out = {}
+		for _, name in ipairs(PARTS) do
+			local part = char:FindFirstChild(name)
+			if part then table.insert(out, name .. (part:IsA("MeshPart") and part.MeshId or "") .. tostring(part.Size)) end
+		end
+		return table.concat(out, "|")
+	end
+
+	local function frames(model)
+		if not model:FindFirstChild("LowerTorso") then return nil end
+		local out = {LowerTorso = CFrame.identity}
+		for _, link in ipairs(M.body.tree) do
+			local parent, child = model:FindFirstChild(link[2]), model:FindFirstChild(link[1])
+			local a, b = parent and parent:FindFirstChild(link[3]), child and child:FindFirstChild(link[3])
+			if out[link[2]] and a and b then out[link[1]] = out[link[2]] * a.CFrame * b.CFrame:Inverse() end
+		end
+		return out
+	end
+
+	local function modelFrom(hum, description)
+		local ok, model = pcall(M.Players.CreateHumanoidModelFromDescription, M.Players, description, hum.RigType)
+		return ok and model or nil
+	end
+
+	local function clearOverlay()
+		local current = overlay
+		overlay = nil
+		if not current then return end
+		for _, entry in ipairs(current.hidden) do
+			if entry[1].Parent then entry[1].Transparency = entry[2] end
+		end
+		if current.hum.Parent then pcall(function() current.hum.HipHeight = current.hip end) end
+		current.folder:Destroy()
+	end
+
+	local function quiet(char, limit)
+		local deadline, last, since = os.clock() + limit, -1, os.clock()
+		while os.clock() < deadline and M.player.Character == char do
+			local count = 0
+			for _, child in ipairs(char:GetChildren()) do
+				if isClothing(child) or isAccessory(child) then count += 1 end
+			end
+			if count ~= last then
+				last, since = count, os.clock()
+			elseif os.clock() - since >= 0.4 then
+				return
+			end
+			task.wait(0.1)
+		end
+	end
+
+	local function mesh(part) return string.match(part.MeshId, "%d+") or part.MeshId end
+
+	local function matches(char, model)
+		for _, name in ipairs(PARTS) do
+			local a, b = char:FindFirstChild(name), model:FindFirstChild(name)
+			if a and b and a:IsA("MeshPart") and b:IsA("MeshPart") then
+				if mesh(a) ~= mesh(b) or (a.Size - b.Size).Magnitude > 0.05 * math.max(b.Size.Magnitude, 1) then return false end
+				local x, y = a:FindFirstChild(RIG[name]), b:FindFirstChild(RIG[name])
+				if x and y and (x.Position - y.Position).Magnitude > 0.05 then return false end
+			end
+		end
+		return true
+	end
+
+	local function landed(char, model, before)
+		local started = os.clock()
+		while M.player.Character == char do
+			if matches(char, model) then return true end
+			local elapsed = os.clock() - started
+			if elapsed > 3 or (elapsed > 0.9 and signature(char) == before) then return false end
+			task.wait(0.1)
+		end
+		return false
+	end
+
+	local function sync(char)
+		local model = overlay and overlay.folder
+		if not (model and model.Parent) then return end
+		for _, class in ipairs(M.body.sync) do
+			local old = model:FindFirstChildOfClass(class)
+			if old then old:Destroy() end
+			local copy = dup(char:FindFirstChildOfClass(class))
+			if copy then copy.Parent = model end
+		end
+		local head, skin = char:FindFirstChild("Head"), model:FindFirstChild("Head")
+		local face = head and head:FindFirstChildOfClass("Decal")
+		local other = skin and skin:FindFirstChildOfClass("Decal")
+		if face and other then other.Texture = face.Texture end
+	end
+
+	local function build(char, hum, description)
+		if hum.RigType ~= Enum.HumanoidRigType.R15 then return false end
+		local model = modelFrom(hum, description)
+		if not model then return false end
+		if M.player.Character ~= char then model:Destroy() return false end
+		clearOverlay()
+		local before, after = frames(char), frames(model)
+		local anchor = CFrame.identity
+		local lowerOld, lowerNew = char:FindFirstChild("LowerTorso"), model:FindFirstChild("LowerTorso")
+		local a = lowerOld and lowerOld:FindFirstChild("RootRigAttachment")
+		local b = lowerNew and lowerNew:FindFirstChild("RootRigAttachment")
+		if a and b then anchor = a.CFrame * b.CFrame:Inverse() end
+		local offsets = {}
+		for _, name in ipairs(PARTS) do
+			local skin, old = model:FindFirstChild(name), char:FindFirstChild(name)
+			if skin and old then
+				if before and after and before[name] and after[name] then
+					offsets[name] = before[name]:Inverse() * anchor * after[name]
+				else
+					local x, y = old:FindFirstChild(RIG[name]), skin:FindFirstChild(RIG[name])
+					offsets[name] = x and y and x.CFrame * y.CFrame:Inverse() or CFrame.identity
+				end
+			end
+		end
+		for _, object in ipairs(model:GetDescendants()) do
+			if object:IsA("JointInstance") or object:IsA("LuaSourceContainer") or object:IsA("Attachment") or object:IsA("FaceControls") then object:Destroy() end
+		end
+		local modelHum = model:FindFirstChildOfClass("Humanoid")
+		local hip = modelHum and modelHum.HipHeight
+		local hidden, kept = {}, {}
+		local function hide(object)
+			table.insert(hidden, {object, object.Transparency == 1 and 0 or object.Transparency})
+			object.Transparency = 1
+		end
+		for name, offset in pairs(offsets) do
+			local skin, old = model:FindFirstChild(name), char:FindFirstChild(name)
+			skin.Anchored, skin.CanCollide, skin.CanQuery, skin.CanTouch, skin.Massless = false, false, false, false, true
+			skin.CFrame = old.CFrame * offset
+			M.create("Weld", {Name = "SkinWeld", Part0 = old, Part1 = skin, C0 = offset, Parent = skin})
+			kept[skin] = true
+			hide(old)
+			for _, child in ipairs(old:GetChildren()) do
+				if child:IsA("Decal") or child:IsA("Texture") then hide(child) end
+			end
+		end
+		if not next(kept) then model:Destroy() return false end
+		for _, child in ipairs(model:GetChildren()) do
+			if child ~= modelHum and not kept[child] then child:Destroy() end
+		end
+		if modelHum then
+			modelHum:ClearAllChildren()
+			for property, value in pairs({EvaluateStateMachine = false, BreakJointsOnDeath = false, RequiresNeck = false, DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None, HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff}) do
+				pcall(function() modelHum[property] = value end)
+			end
+		end
+		model.Name = "MinervaSkinBody"
+		overlay = {folder = model, hidden = hidden, hum = hum, hip = hum.HipHeight}
+		if hip and hip > 0 then pcall(function() hum.HipHeight = hip end) end
+		model.Parent = char
+		sync(char)
+		return true
+	end
+
+	local function applyBody(char, hum, body)
+		local description = describe(M.player, hum)
+		if not description then return false, false end
+		if backup and backup.char == char and not backup.description then backup.description = dup(description) end
+		clearOverlay()
+		local differs = false
+		for field, value in pairs(body) do
+			if description[field] ~= value then differs = true break end
+		end
+		if not differs then return true, false end
+		local base = dup(description)
+		for field, value in pairs(body) do
+			pcall(function() description[field] = value end)
+		end
+		local reference = modelFrom(hum, description)
+		local before = signature(char)
+		local ok = pcall(hum.ApplyDescription, hum, description)
+		local done = false
+		if ok and M.player.Character == char then
+			if reference then
+				done = landed(char, reference, before)
+			else
+				task.wait(0.4)
+				done = signature(char) ~= before
+			end
+		end
+		if reference then reference:Destroy() end
+		if M.player.Character ~= char then return false, false end
+		if done then
+			quiet(char, 2.5)
+			return true, true
+		end
+		local rebuilt = false
+		if ok and base and signature(char) ~= before then
+			pcall(hum.ApplyDescription, hum, base)
+			quiet(char, 2.5)
+			rebuilt = true
+			if M.player.Character ~= char then return false, false end
+		end
+		if base then
+			for _, field in ipairs(SCALES) do description[field] = base[field] end
+		end
+		return build(char, hum, description), rebuilt
+	end
+
+	local function apply(char, hum, record, parts)
+		local all, success = parts == nil, true
+		if (all or parts.Body) and record.Body then
+			local applied, rebuilt = applyBody(char, hum, record.Body)
+			if applied and rebuilt then all = true end
+			success = applied
+		end
+		if M.player.Character ~= char then return false end
+		local function wants(key) return record[key] ~= nil and (all or parts[key] == true) end
+		if wants("Clothing") then
+			for _, child in ipairs(char:GetChildren()) do
+				if isClothing(child) then child:Destroy() end
+			end
+			for _, item in ipairs(record.Clothing) do
+				local copy = dup(item)
+				if copy then
+					copy:SetAttribute(MARK, true)
+					copy.Parent = char
+				end
+			end
+		end
+		if wants("Colors") then
+			local copy = dup(record.Colors)
+			if copy then
+				local old = char:FindFirstChildOfClass("BodyColors")
+				if old then old:Destroy() end
+				copy:SetAttribute(MARK, true)
+				copy.Parent = char
+			end
+		end
+		if wants("Face") then
+			local head = char:FindFirstChild("Head")
+			local decal = head and head:FindFirstChildOfClass("Decal")
+			if decal then decal.Texture = record.Face end
+		end
+		if wants("Accessories") then
+			for _, child in ipairs(char:GetChildren()) do
+				if isAccessory(child) then child:Destroy() end
+			end
+			for _, item in ipairs(record.Accessories) do give(char, hum, item) end
+		end
+		if wants("Pack") then
+			local applied = M.copy.pack(record.Pack)
+			success = success and applied
+		end
+		sync(char)
+		return success
+	end
+
+	local function missing(char, record)
+		local function has(test)
+			for _, child in ipairs(char:GetChildren()) do
+				if child:GetAttribute(MARK) and test(child) then return true end
+			end
+			return false
+		end
+		return record.Clothing and #record.Clothing > 0 and not has(isClothing)
+			or record.Accessories and #record.Accessories > 0 and not has(isAccessory)
+			or record.Colors and not has(function(c) return c:IsA("BodyColors") end)
+	end
+
+	local function verify(char, hum, record)
+		for _, delay in ipairs({1.2, 1.5}) do
+			task.wait(delay)
+			if persist ~= record or M.player.Character ~= char or not M.gui.Parent then return end
+			if not S.busy and missing(char, record) then
+				local parts = {}
+				for key in pairs(record) do
+					if key ~= "Body" then parts[key] = true end
+				end
+				S.busy = true
+				pcall(apply, char, hum, record, parts)
+				S.busy = false
+			end
+		end
+	end
+
+	function S.run(fill)
+		if S.busy then return false end
+		if not backup then
+			M.settings.clear()
+			task.wait(0.3)
+		end
+		local char, hum = mine()
+		if not hum then return false end
+		S.busy = true
+		local ok, result = pcall(function()
+			snapshot()
+			local record, used = persist or {}, {}
+			if fill(record, used, char, hum) == false then return false end
+			persist = record
+			return apply(char, hum, record, used)
+		end)
+		S.busy = false
+		if not ok then warn("[Minerva] copy failed: " .. tostring(result)) return false end
+		if persist then task.spawn(verify, char, hum, persist) end
+		return result
+	end
+
+	function S.take(record, used, source, key)
+		if key == "Clothing" then
+			record.Clothing = collect(source, isClothing)
+		elseif key == "Accessories" then
+			record.Accessories = collect(source, isAccessory)
+		elseif key == "Colors" then
+			record.Colors = dup(source:FindFirstChildOfClass("BodyColors"))
+			if not record.Colors then return false end
+		elseif key == "Face" then
+			local head = source:FindFirstChild("Head")
+			local decal = head and head:FindFirstChildOfClass("Decal")
+			if not decal then return false end
+			record.Face = decal.Texture
+		end
+		used[key] = true
+		return true
+	end
+
+	function S.fields(record, used, description, fields)
+		record.Body = record.Body or {}
+		for _, field in ipairs(fields) do record.Body[field] = description[field] end
+		used.Body = true
+	end
+
+	S.all = FIELDS
+
+	function S.piece(source)
+		return S.run(function(record, used, char, hum)
+			if not source.Parent then return false end
+			if source:IsA("Accessory") then
+				if not give(char, hum, source) then return false end
+				record.Accessories = collect(char, isAccessory)
+			else
+				local copy = clean(dup(source))
+				if not copy then return false end
+				record.Clothing = collect(char, function(c) return isClothing(c) and c.ClassName ~= source.ClassName end)
+				table.insert(record.Clothing, copy)
+				used.Clothing = true
+			end
+		end)
+	end
+
+	function S.restore()
+		local saved = backup
+		local char, hum = mine()
+		backup, persist = nil, nil
+		clearOverlay()
+		if not (saved and saved.char == char and hum) then return end
+		if saved.description then
+			pcall(hum.ApplyDescription, hum, saved.description)
+			task.wait(0.25)
+		end
+		if M.player.Character ~= char then return end
+		for _, child in ipairs(char:GetChildren()) do
+			if isClothing(child) or isAccessory(child) or child:IsA("BodyColors") then child:Destroy() end
+		end
+		for _, item in ipairs(saved.items) do
+			if item:IsA("Accessory") then
+				give(char, hum, item)
+			else
+				item.Parent = char
+			end
+		end
+		local head = char:FindFirstChild("Head")
+		local face = head and head:FindFirstChildOfClass("Decal")
+		if face and saved.face then face.Texture = saved.face end
+	end
+
+	M.connect(M.player.CharacterAdded, function(char)
+		overlay, backup = nil, nil
+		if not M.settings.config.rewear then persist = nil end
+		local record = persist
+		if not record then return end
+		local hum = char:WaitForChild("Humanoid", 10)
+		if not (hum and char:WaitForChild("Head", 10)) then return end
+		local deadline = os.clock() + 8
+		while not M.player:HasAppearanceLoaded() and os.clock() < deadline do task.wait(0.1) end
+		task.wait(0.35)
+		local function alive() return persist == record and M.player.Character == char and M.gui.Parent ~= nil end
+		if not alive() then return end
+		S.busy = true
+		snapshot()
+		pcall(apply, char, hum, record, nil)
+		S.busy = false
+		verify(char, hum, record)
+	end)
+
+	local takeOff = M.outfits.takeOff
+	function M.outfits.takeOff()
+		S.restore()
+		takeOff()
+	end
+end
+
+function M.copy.animations(target)
+	local animate = target.Character and target.Character:FindFirstChild("Animate")
+	local data = {}
+	for _, folder in ipairs(animate and animate:GetChildren() or {}) do
+		for _, animation in ipairs(folder:GetChildren()) do
+			if animation:IsA("Animation") then
+				data[folder.Name] = data[folder.Name] or {}
+				data[folder.Name][animation.Name] = animation.AnimationId
+			end
+		end
+	end
+	return data
+end
+
+function M.copy.pack(data, only)
+	if not M.packs.apply(data, only) then return false end
+	M.outfits.pack = true
+	return true
+end
+
+function M.copy.select(target)
+	M.copy.clear()
+	M.copy.target = target
+	M.copy.grid.Visible, M.copy.menu.Visible, M.copy.stage.Visible = false, true, true
+	local token = M.copy.token
+	M.copy.view(M.copy.stage, target, UDim2.new(), UDim2.fromScale(1, 1))
+	M.copy.status.Text = "Loading..."
+	task.spawn(function()
+		local character = target.Character
+		local sourceHum = character and character:FindFirstChildOfClass("Humanoid")
+		if not sourceHum then M.copy.status.Text = "This player has no character" return end
+		local description = M.skin.read(target)
+		if token ~= M.copy.token then return end
+		M.copy.status.Text = "@" .. target.Name
+
+		local function myHumanoid()
+			return M.player.Character and M.player.Character:FindFirstChildOfClass("Humanoid")
+		end
+		local function same()
+			local humanoid = myHumanoid()
+			return humanoid and target.Character == character and character.Parent and humanoid.RigType == sourceHum.RigType
+		end
+		local function keys(list)
+			return M.skin.run(function(record, used)
+				if not same() then return false end
+				for _, key in ipairs(list) do M.skin.take(record, used, character, key) end
+				return next(used) ~= nil
+			end)
+		end
+		local function body(fields)
+			return M.skin.run(function(record, used)
+				if not same() then return false end
+				M.skin.fields(record, used, description, fields)
+			end)
+		end
+		local function pack(data, only)
+			return M.skin.run(function(record, used)
+				record.Pack = record.Pack and table.clone(record.Pack) or {}
+				for folder, animations in pairs(data) do
+					if not only or folder == only or only == "swim" and folder == "swimidle" then record.Pack[folder] = animations end
+				end
+				used.Pack = true
+			end)
+		end
+		local function run(callback)
+			if M.outfits.busy or M.skin.busy then return false end
+			M.outfits.busy = true
+			M.copy.status.Text = "Applying..."
+			local ok, done = pcall(callback)
+			M.outfits.busy = false
+			local success = ok and done ~= false
+			M.copy.status.Text = success and "Done (only you can see it)" or "Can't copy this"
+			return success
+		end
+
+		for i, object in ipairs(character:GetChildren()) do object:SetAttribute("MinervaIndex", i) end
+		local old = character.Archivable
+		character.Archivable = true
+		local template = character:Clone()
+		character.Archivable = old
+		if not template then M.copy.status.Text = "Can't read this character" return end
+		for _, object in ipairs(template:GetDescendants()) do
+			if object:IsA("LuaSourceContainer") or object:IsA("Sound") or object:IsA("Tool") or object:IsA("BillboardGui") or object:IsA("ForceField") then
+				object:Destroy()
+			elseif object:IsA("BasePart") then
+				object.Anchored = true
+			end
+		end
+		if template:FindFirstChild("HumanoidRootPart") then template:PivotTo(CFrame.new()) end
+
+		local function shot(parent, keep, names, minimum)
+			local view = M.create("ViewportFrame", {Position = UDim2.fromOffset(4, 4), Size = UDim2.new(1, -8, 1, -34), BackgroundTransparency = 1, Ambient = Color3.fromRGB(190, 190, 190), Parent = parent})
+			local model = template:Clone()
+			local low, high = Vector3.one * math.huge, Vector3.one * -math.huge
+			local function include(part)
+				local half = part.Size / 2
+				local c = part.CFrame
+				local extent = Vector3.new(
+					math.abs(c.RightVector.X) * half.X + math.abs(c.UpVector.X) * half.Y + math.abs(c.LookVector.X) * half.Z,
+					math.abs(c.RightVector.Y) * half.X + math.abs(c.UpVector.Y) * half.Y + math.abs(c.LookVector.Y) * half.Z,
+					math.abs(c.RightVector.Z) * half.X + math.abs(c.UpVector.Z) * half.Y + math.abs(c.LookVector.Z) * half.Z)
+				low, high = low:Min(part.Position - extent), high:Max(part.Position + extent)
+			end
+			local focus
+			for _, child in ipairs(model:GetChildren()) do
+				if child:IsA("Accessory") or child:IsA("Clothing") or child:IsA("ShirtGraphic") then
+					if not keep or not keep(child) then
+						child:Destroy()
+					elseif child:IsA("Accessory") and not names then
+						focus = child:FindFirstChild("Handle")
+					end
+				elseif child:IsA("BasePart") and child.Name ~= "HumanoidRootPart" then
+					if names and not names[child.Name] then child.Transparency = 1 end
+				end
+			end
+			if focus then
+				include(focus)
+			else
+				for _, child in ipairs(model:GetChildren()) do
+					if child:IsA("BasePart") and child.Name ~= "HumanoidRootPart" and (not names or names[child.Name]) then include(child) end
+				end
+			end
+			if low.X > high.X then low, high = -Vector3.one, Vector3.one end
+			local center, size = (low + high) / 2, high - low
+			local distance = math.max(math.max(size.X, size.Y) * 1.6, minimum or 3) + size.Z / 2
+			local side = focus and center.Z > 0.45 and 1 or -1
+			M.create("WorldModel", {Parent = view}, {model})
+			view.CurrentCamera = M.create("Camera", {FieldOfView = 40, CFrame = CFrame.lookAt(center + Vector3.new(0, 0, side * distance), center), Parent = view})
+		end
+
+		local function picture(parent, image, fallback)
+			M.create("TextLabel", {Position = UDim2.fromOffset(4, 4), Size = UDim2.new(1, -8, 1, -34), BackgroundTransparency = 1, Text = image and "" or fallback, Font = Enum.Font.BuilderSansBold, TextSize = 36, TextColor3 = M.theme.muted, Parent = parent})
+			if image then
+				M.create("ImageLabel", {AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8), Size = UDim2.fromOffset(100, 100), BackgroundTransparency = 1, Image = image, ScaleType = Enum.ScaleType.Fit, Parent = parent})
+			end
+		end
+
+		local function thumb(id)
+			id = tonumber(id)
+			return id and id > 0 and "rbxthumb://type=Asset&id=" .. id .. "&w=150&h=150" or nil
+		end
+
+		local grid = M.studio.box("ScrollingFrame", {Position = UDim2.fromOffset(0, 40), Size = UDim2.fromOffset(532, 386), CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 3}, nil, nil, M.copy.menu)
+		M.create("UIGridLayout", {CellSize = UDim2.fromOffset(124, 148), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = grid})
+		M.create("UIPadding", {PaddingTop = UDim.new(0, 3), PaddingLeft = UDim.new(0, 3), Parent = grid})
+
+		local order, current = 0, 0
+		local function card(title, draw, callback)
+			order += 1
+			local button = M.create("TextButton", {LayoutOrder = order, Text = "", AutoButtonColor = false, BackgroundColor3 = M.theme.card, Parent = grid}, {M.corner(12)})
+			local stroke = M.stroke(button, "line")
+			draw(button)
+			local label = M.create("TextLabel", {Position = UDim2.new(0, 6, 1, -30), Size = UDim2.new(1, -12, 0, 26), BackgroundTransparency = 1, Text = title, Font = Enum.Font.BuilderSansBold, TextSize = 13, TextColor3 = M.theme.text, TextTruncate = Enum.TextTruncate.AtEnd, Parent = button})
+			M.bounce(button)
+			button.Activated:Connect(function()
+				if run(callback) and label.Parent then
+					label.Text = "✓ " .. title
+					stroke.Color = M.theme.accent
+				end
+			end)
+		end
+
+		local objects = character:GetChildren()
+		local function items(clothing)
+			local found = {}
+			for _, object in ipairs(objects) do
+				local isItem = object:IsA("Accessory")
+				if isItem and (M.clothing.types[object.AccessoryType.Name] == true) == clothing or clothing and (object:IsA("Clothing") or object:IsA("ShirtGraphic")) then
+					table.insert(found, object)
+				end
+			end
+			return found
+		end
+		local function worn(object)
+			local index = object:GetAttribute("MinervaIndex")
+			return function(child) return child:GetAttribute("MinervaIndex") == index end
+		end
+
+		local slots = {
+			Head = {Head = true},
+			Torso = {UpperTorso = true, LowerTorso = true, Torso = true},
+			LeftArm = {LeftUpperArm = true, LeftLowerArm = true, LeftHand = true, ["Left Arm"] = true},
+			RightArm = {RightUpperArm = true, RightLowerArm = true, RightHand = true, ["Right Arm"] = true},
+			LeftLeg = {LeftUpperLeg = true, LeftLowerLeg = true, LeftFoot = true, ["Left Leg"] = true},
+			RightLeg = {RightUpperLeg = true, RightLowerLeg = true, RightFoot = true, ["Right Leg"] = true}
+		}
+
+		local function all() return true end
+		local tabs = {}
+
+		tabs.Clothing = function(alive)
+			local list = items(true)
+			if #list == 0 then return end
+			card("All clothing", function(b) shot(b, function(c) return not c:IsA("Accessory") or M.clothing.types[c.AccessoryType.Name] == true end) end, function() return keys({"Clothing"}) end)
+			for _, object in ipairs(list) do
+				card(object:IsA("Accessory") and object.Name or object.ClassName == "ShirtGraphic" and "T-Shirt" or object.ClassName, function(b) shot(b, worn(object)) end, function() return M.skin.piece(object) end)
+				task.wait()
+				if not alive() then return end
+			end
+		end
+
+		tabs.Accessories = function(alive)
+			local list = items(false)
+			if #list == 0 then return end
+			card("All accessories", function(b) shot(b, function(c) return c:IsA("Accessory") end, slots.Head, 7) end, function() return keys({"Accessories"}) end)
+			for _, object in ipairs(list) do
+				card(object.Name, function(b) shot(b, worn(object), nil, 2.5) end, function() return M.skin.piece(object) end)
+				task.wait()
+				if not alive() then return end
+			end
+		end
+
+		tabs.Body = function(alive)
+			card("Face", function(b) shot(b, nil, slots.Head, 2.5) end, function() return keys({"Face"}) end)
+			card("Skin color", function(b) shot(b) end, function() return keys({"Colors"}) end)
+			if not description then return end
+			card("Height and width", function(b) shot(b, all) end, function() return body(M.skin.scales) end)
+			card("All body parts", function(b) shot(b) end, function() return body(M.body.order) end)
+			for _, name in ipairs(M.body.order) do
+				card(name, function(b) shot(b, nil, slots[name], 2.5) end, function() return body({name}) end)
+				task.wait()
+				if not alive() then return end
+			end
+		end
+
+		tabs.Animations = function()
+			local data = M.copy.animations(target)
+			if not next(data) then return end
+			local function image(folder)
+				return description and thumb(description[string.upper(string.sub(folder, 1, 1)) .. string.sub(folder, 2) .. "Animation"])
+			end
+			card("All animations", function(b) picture(b, image("run") or image("idle"), "▶") end, function() return pack(data) end)
+			for _, folder in ipairs({"idle", "walk", "run", "jump", "fall", "climb", "swim"}) do
+				if data[folder] then
+					card(string.upper(string.sub(folder, 1, 1)) .. string.sub(folder, 2), function(b) picture(b, image(folder), "▶") end, function() return pack(data, folder) end)
+				end
+			end
+		end
+
+		tabs.Emotes = function()
+			if not description then return end
+			for name, ids in pairs(description:GetEmotes()) do
+				card(name, function(b) picture(b, thumb(ids[1]), "♪") end, function()
+					local animation = ids[1] and M.emotes.animation(ids[1])
+					local humanoid = myHumanoid()
+					if not (animation and humanoid) then return false end
+					M.emotes.stop()
+					M.emotes.track = M.emotes.load(humanoid:FindFirstChildOfClass("Animator"), animation)
+					M.emotes.playing = name
+				end)
+			end
+		end
+
+		local buttons = {}
+		local empty = M.create("TextLabel", {Position = UDim2.fromOffset(0, 190), Size = UDim2.fromOffset(532, 30), BackgroundTransparency = 1, Text = "Nothing here", Font = Enum.Font.BuilderSans, TextSize = 15, TextColor3 = M.theme.muted, Visible = false, Parent = M.copy.menu})
+		local function open(name)
+			current += 1
+			local mine = current
+			for key, button in pairs(buttons) do
+				button.BackgroundColor3 = key == name and M.theme.accent or M.theme.card
+				button.TextColor3 = key == name and M.theme.bg or M.theme.text
+			end
+			for _, child in ipairs(grid:GetChildren()) do
+				if child:IsA("GuiObject") then child:Destroy() end
+			end
+			grid.CanvasPosition, empty.Visible, order = Vector2.zero, false, 0
+			task.spawn(function()
+				tabs[name](function() return mine == current and token == M.copy.token end)
+				if mine == current and token == M.copy.token then empty.Visible = order == 0 end
+			end)
+		end
+
+		for i, name in ipairs({"Clothing", "Accessories", "Body", "Animations", "Emotes"}) do
+			buttons[name] = M.studio.button(name, {Position = UDim2.fromOffset((i - 1) * 108, 0), Size = UDim2.fromOffset(100, 32)}, "card", "text", M.copy.menu, function() open(name) end)
+		end
+		M.studio.button("Copy whole skin", {Position = UDim2.fromOffset(0, 434), Size = UDim2.fromOffset(372, 38)}, "accent", "bg", M.copy.menu, function()
+			run(function()
+				return M.skin.run(function(record, used)
+					if not same() then return false end
+					for _, key in ipairs({"Clothing", "Colors", "Face", "Accessories"}) do M.skin.take(record, used, character, key) end
+					if description then M.skin.fields(record, used, description, M.skin.all) end
+					local data = M.copy.animations(target)
+					if next(data) then record.Pack, used.Pack = data, true end
+				end)
+			end)
+		end)
+		M.studio.button("Restore mine", {Position = UDim2.fromOffset(380, 434), Size = UDim2.fromOffset(152, 38)}, "card", "text", M.copy.menu, function()
+			run(function() M.settings.clear() end)
+		end)
+		open("Clothing")
+	end)
+end
+
+function M.copy.open(state)
+	M.profile.set(false)
+	M.filters.set(false)
+	M.copy.frame.Visible = state
+	M.window.Visible = not state
+	if state then
+		M.copy.scale.Scale = M.fit() * 0.9
+		M.tween(M.copy.scale, 0.3, {Scale = M.fit()}, Enum.EasingStyle.Back)
+		M.copy.players()
+	else
+		M.copy.clear()
+	end
+end
+
+M.studio.button("Back", {Position = UDim2.fromOffset(778, 10), Size = UDim2.fromOffset(86, 30)}, "accent", "bg", M.copy.frame, function()
+	if M.copy.target then M.copy.players() else M.copy.open(false) end
+end)
+M.copy.entry = M.studio.button("❐  Copy avatar", {Position = UDim2.fromOffset(0, 354), Size = UDim2.new(1, 0, 0, 34), ClipsDescendants = true}, "card", "text", M.side, function() M.copy.open(true) end)
+
+do
+	local gui = M.create("ScreenGui", {Name = "MinervaLoader", ResetOnSpawn = false, DisplayOrder = 1001, IgnoreGuiInset = true, Parent = M.parent})
+	local box = M.create("CanvasGroup", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(320, 200), BackgroundColor3 = M.theme.bg, GroupTransparency = 1, Parent = gui}, {M.corner(18)})
+	M.stroke(box, "line")
+	local logo = M.create("ImageLabel", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 62), Size = UDim2.fromOffset(56, 56), BackgroundTransparency = 1, Image = M.theme.logo, ScaleType = Enum.ScaleType.Fit, Parent = box})
+	M.create("TextLabel", {Position = UDim2.fromOffset(0, 102), Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, Text = "Minerva", Font = Enum.Font.BuilderSansBold, TextSize = 22, TextColor3 = M.theme.text, Parent = box})
+	local percent = M.create("TextLabel", {Position = UDim2.fromOffset(0, 128), Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, Text = "0%", Font = Enum.Font.BuilderSans, TextSize = 14, TextColor3 = M.theme.muted, Parent = box})
+	local track = M.create("Frame", {Position = UDim2.fromOffset(60, 166), Size = UDim2.fromOffset(200, 3), BorderSizePixel = 0, BackgroundColor3 = M.theme.line, Parent = box}, {M.corner(2)})
+	local fill = M.create("Frame", {Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, BackgroundColor3 = M.theme.accent, Parent = track}, {M.corner(2)})
+	M.gui.Enabled = false
+	M.tween(box, 0.5, {GroupTransparency = 0})
+	M.tween(logo, 1.4, {Size = UDim2.fromOffset(64, 64)}, Enum.EasingStyle.Sine)
+	M.tween(fill, 7, {Size = UDim2.fromScale(1, 1)}, Enum.EasingStyle.Linear)
+	local started = os.clock()
+	while os.clock() - started < 7 do
+		percent.Text = math.floor((os.clock() - started) / 7 * 100) .. "%"
+		task.wait(0.05)
+	end
+	percent.Text = "100%"
+	M.tween(box, 0.35, {GroupTransparency = 1}).Completed:Wait()
+	gui:Destroy()
+	if not M.gui.Parent then return end
+	M.gui.Enabled = true
+end
 
 M.tween(M.scale, 0.55, {Scale = M.fit()}, Enum.EasingStyle.Back)
 M.emotes.show("Clothing")
